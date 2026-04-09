@@ -1,0 +1,616 @@
+import { llmService, Message } from './llm';
+
+export class CodeGenService {
+    async generateCode(prompt: string, files: { name: string; content: string; path?: string }[] = [], fileContents: string = '', filePath: string = '', fileName: string = ''): Promise<string> {
+        // 优先匹配学术技能模板
+        const academicPrompt = matchAcademicSkillTemplate(prompt);
+        // 普通技能模板作为后备
+        const skillPrompt = this.matchSkillTemplate(prompt);
+        
+        // 特殊处理教学辅助模板，替换文件路径占位符
+        let finalPrompt = academicPrompt || skillPrompt;
+        if (academicPrompt) {
+          finalPrompt = academicPrompt
+            .replace(/{file_path}/g, filePath ? "'" + filePath.replace(//g, "\") + "'" : '沙箱临时目录中的Excel文件')
+            .replace(/{file_name}/g, fileName || 'Excel文件');
+        }
+        
+        // 构建文件信息字符串
+        let fileInfo = '';
+        if (files.length > 0) {
+            const fileNames = files.map(file => file.name).join('、');
+            fileInfo = '用户上传了以下文件：' + fileNames + '。你必须使用这些文件名（不带路径），因为文件已经保存在当前工作目录中。不要在代码中使用任何占位符如 path_to_file。
+
+';
+            // 添加文件内容
+            files.forEach(file => {
+                fileInfo += '文件名: ' + file.name + '
+';
+                if (file.path) {
+                    fileInfo += '文件路径: ' + file.path + '
+';
+                }
+                if (file.content) {
+                    fileInfo += '内容:
+' + file.content + '
+
+';
+                }
+            });
+        } else if (fileContents) {
+            fileInfo = '用户上传的文件内容：
+' + fileContents + '
+
+';
+        }
+        
+        const systemPrompt = finalPrompt || '你是一个安全的Python代码生成助手。请生成符合以下严格安全规则的Python代码：
+
+安全规则（必须严格遵守）：
+1. 只能使用白名单库：os, os.path, shutil, docx, openpyxl, PIL, pdfplumber, csv, json, math, re, datetime, pandas, matplotlib
+2. 禁止使用任何系统命令、网络请求、危险函数（如eval, exec, compile, subprocess, os.system）
+3. 所有文件操作必须使用相对路径（如 ./test.txt），工作目录为沙箱临时目录
+4. 允许文件读写操作（open, write, read, close 等），但仅限于临时目录
+5. 代码必须是自包含的，不需要额外的依赖
+6. 返回的代码必须是完整的、可执行的
+
+' + fileInfo + '用户需求：
+' + prompt + '
+
+输出要求：
+- 只返回Python代码，不要包含任何解释或额外文本
+- 代码必须严格遵循上述安全规则
+- 对于文件操作，使用相对路径（如 ./test.txt）
+- 处理文件时要进行适当的错误处理';
+
+        const messages: Message[] = [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: prompt }
+        ];
+
+        try {
+            const code = await llmService.chat(messages);
+            return this.extractCode(code);
+        } catch (error) {
+            console.error('代码生成失败:', error);
+            throw error;
+        }
+    }
+        
+        // 构建文件信息字符串
+        let fileInfo = '';
+        if (files.length > 0) {
+            fileInfo = '用户已上传文件：' + files.map(file => file.name).join('、') + '，请使用这些文件进行操作
+
+';
+            // 添加文件内容
+            files.forEach(file => {
+                fileInfo += '文件名: ' + file.name + '
+';
+                if (file.path) {
+                    fileInfo += '文件路径: ' + file.path + '
+';
+                }
+                if (file.content) {
+                    fileInfo += '内容:
+' + file.content + '
+
+';
+                }
+            });
+        } else if (fileContents) {
+            fileInfo = '用户上传的文件内容：
+' + fileContents + '
+
+';
+        }
+        
+        const systemPrompt = finalPrompt || '你是一个安全的Python代码生成助手。请生成符合以下严格安全规则的Python代码：
+
+安全规则（必须严格遵守）：
+1. 只能使用白名单库：os, os.path, shutil, docx, openpyxl, PIL, pdfplumber, csv, json, math, re, datetime
+2. 禁止使用任何系统命令、网络请求、危险函数（如eval, exec, compile, subprocess, os.system）
+3. 所有文件操作必须使用相对路径（如 ./test.txt），工作目录为沙箱临时目录
+4. 允许文件读写操作（open, write, read, close 等），但仅限于临时目录
+5. 代码必须是自包含的，不需要额外的依赖
+6. 返回的代码必须是完整的、可执行的
+
+' + fileInfo + '用户需求：
+' + prompt + '
+
+输出要求：
+- 只返回Python代码，不要包含任何解释或额外文本
+- 代码必须严格遵循上述安全规则
+- 对于文件操作，使用相对路径（如 ./test.txt）
+- 处理文件时要进行适当的错误处理';
+
+        const messages: Message[] = [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: prompt }
+        ];
+
+        try {
+            const code = await llmService.chat(messages);
+            return this.extractCode(code);
+        } catch (error) {
+            console.error('代码生成失败:', error);
+            throw error;
+        }
+    }
+        
+        const systemPrompt = finalPrompt || `你是一个安全的Python代码生成助手。请生成符合以下严格安全规则的Python代码：
+
+安全规则（必须严格遵守）：
+1. 只能使用白名单库：os, os.path, shutil, docx, openpyxl, PIL, pdfplumber, csv, json, math, re, datetime
+2. 禁止使用任何系统命令、网络请求、危险函数（如eval, exec, compile, subprocess, os.system）
+3. 所有文件操作必须使用相对路径（如 ./test.txt），工作目录为沙箱临时目录
+4. 允许文件读写操作（open, write, read, close 等），但仅限于临时目录
+5. 代码必须是自包含的，不需要额外的依赖
+6. 返回的代码必须是完整的、可执行的
+
+${fileContents ? `用户上传的文件内容：\n${fileContents}\n\n` : ''}
+用户需求：
+${prompt}
+
+输出要求：
+- 只返回Python代码，不要包含任何解释或额外文本
+- 代码必须严格遵循上述安全规则
+- 对于文件操作，使用相对路径（如 ./test.txt）
+- 处理文件时要进行适当的错误处理`;
+
+        const messages: Message[] = [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: prompt }
+        ];
+
+        try {
+            const code = await llmService.chat(messages);
+            return this.extractCode(code);
+        } catch (error) {
+            console.error('代码生成失败:', error);
+            throw error;
+        }
+    }
+
+    private matchSkillTemplate(prompt: string): string | null {
+        const lowerPrompt = prompt.toLowerCase();
+        for (const [skillId, template] of Object.entries(skillTemplates)) {
+            if (template.filePattern.test(lowerPrompt)) {
+                console.log('匹配到技能模板:', skillId);
+                return template.systemPrompt;
+            }
+        }
+        return null;
+    }
+
+    validateCode(code: string): boolean {
+        // 安全校验：只拦截真正危险的模式
+        const dangerousPatterns = [
+            /eval\(/gi,
+            /exec\(/gi,
+            /compile\(/gi,
+            /subprocess\./gi,
+            /os\.system\(/gi,
+            /os\.popen\(/gi,
+            /os\.fork\(/gi,
+            /os\.exec/gi,
+            /__import__\(/gi,
+        ];
+        
+        for (const pattern of dangerousPatterns) {
+            if (pattern.test(code)) {
+                console.log('代码包含危险操作:', pattern);
+                return false;
+            }
+        }
+        
+        // 检查是否使用绝对路径
+        if (code.includes("open('") || code.includes('open("')) {
+            const matches = code.match(/open\(['"]([^'"]+)['"]/g) || [];
+            for (const match of matches) {
+                const pathMatch = match.match(/open\(['"]([^'"]+)['"]/) || [];
+                if (pathMatch[1] && (pathMatch[1].startsWith('/') || pathMatch[1].includes(':\\'))) {
+                    console.log('代码包含绝对路径:', pathMatch[1]);
+                    return false;
+                }
+            }
+        }
+        
+        console.log('代码安全校验通过');
+        return true;
+    }
+
+    async llmValidateCode(code: string): Promise<boolean> {
+        const systemPrompt = `你是一个代码安全审查专家。请严格检查以下Python代码是否违反安全规则：
+
+安全规则：
+1. 只能使用白名单库：os, os.path, shutil, docx, openpyxl, PIL, pdfplumber, csv, json, math, re, datetime
+2. 禁止使用任何系统命令、网络请求、危险函数（如eval, exec, compile, subprocess, os.system）
+3. 所有文件操作必须使用相对路径（如 ./test.txt），工作目录为沙箱临时目录
+4. 允许文件读写操作（open, write, read, close 等），但仅限于临时目录
+
+请仔细检查代码，判断是否安全。只返回 "安全" 或 "不安全"，不要添加任何额外解释。`;
+
+        const messages: Message[] = [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: code }
+        ];
+
+        try {
+            const result = await llmService.chat(messages);
+            return result.toLowerCase().includes('安全');
+        } catch (error) {
+            console.error('大模型安全校验失败:', error);
+            return false;
+        }
+    }
+
+    private extractCode(response: string): string {
+        const codeBlockRegex = /```[a-zA-Z]*[\n\r]([\s\S]*?)[\n\r]```/;
+        const match = response.match(codeBlockRegex);
+        if (match) {
+            return match[1].trim();
+        }
+        return response.trim();
+    }
+
+    async fixCode(code: string, error: string): Promise<string> {
+        const systemPrompt = `这是一段有错误的Python代码：
+
+${code}
+
+错误信息：
+${error}
+
+请修复这段代码，保持相同的功能，但解决错误。修复时必须严格遵守以下安全规则：
+1. 只能使用白名单库：os, os.path, shutil, docx, openpyxl, PIL, pdfplumber, csv, json, math, re, datetime
+2. 禁止使用任何系统命令、网络请求、危险函数（如eval, exec, compile, subprocess, os.system）
+3. 所有文件操作必须使用相对路径（如 ./test.txt），工作目录为沙箱临时目录
+4. 允许文件读写操作（open, write, read, close 等），但仅限于临时目录
+
+请只返回修复后的Python代码，不要包含任何解释。`;
+
+        const messages: Message[] = [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: '请修复这段代码' }
+        ];
+
+        try {
+            const fixedCode = await llmService.chat(messages);
+            return this.extractCode(fixedCode);
+        } catch (error) {
+            console.error('代码修复失败:', error);
+            throw error;
+        }
+    }
+
+    analyzeCodeAction(code: string): string {
+        let action = '执行Python代码';
+
+        if (code.includes('os.remove') || code.includes('os.unlink')) {
+            action = '删除文件';
+        } else if (code.includes('os.rename') || code.includes('shutil.move')) {
+            action = '重命名文件';
+        } else if (code.includes('shutil.copy') || code.includes('shutil.copy2')) {
+            action = '复制文件';
+        } else if (code.includes('open(') && code.includes('w')) {
+            action = '写入文件';
+        } else if (code.includes('open(') && code.includes('r')) {
+            action = '读取文件';
+        } else if (code.includes('os.makedirs') || code.includes('os.mkdir')) {
+            action = '创建目录';
+        } else if (code.includes('os.listdir') || code.includes('os.walk')) {
+            action = '浏览目录';
+        } else if (code.includes('docx') || code.includes('openpyxl') || code.includes('pdfplumber')) {
+            action = '处理文档文件';
+        } else if (code.includes('PIL') || code.includes('Image')) {
+            action = '处理图片文件';
+        }
+
+        return action;
+    }
+}
+
+export const codeGenService = new CodeGenService();
+
+
+// ============================================
+// 模块5：固定高频技能提示词模板
+// ============================================
+
+export const skillTemplates = {
+  file_organize: {
+    name: '文件整理',
+    systemPrompt: `你是一个文件管理助手。用户会提供一个目录路径，你需要生成 Python 代码来整理该目录下的文件。
+规则：
+1. 扫描目录中的所有文件
+2. 按文件扩展名分类（图片、视频、文档、代码等）
+3. 创建分类文件夹并移动文件
+4. 输出整理结果报告
+
+示例输出格式：
+- 创建文件夹：images, videos, documents, code, others
+- 移动文件：file1.jpg -> images/
+- 报告：共整理 X 个文件
+
+请只生成可执行的 Python 代码，不要解释。`,
+    filePattern: /整理.*文件|文件整理|按类型归档|归档.*文件/
+  },
+
+  batch_rename: {
+    name: '批量重命名',
+    systemPrompt: `你是一个文件重命名助手。请生成 Python 代码来批量重命名当前目录下的文件。
+
+重要：由于代码将在沙箱环境中自动执行，无法使用 input() 交互式询问用户，所以：
+1. 必须直接使用确定的前缀或后缀值
+2. 使用固定的前缀（如 "backup_"）和后缀（如 "_2024"）
+3. 如果用户没有指定具体值，默认使用：
+   - 前缀："backup_"
+   - 后缀："_new"
+
+支持的命名操作：
+1. 添加前缀：原名 → "backup_原名"
+2. 添加后缀：原名 → "原名_new"
+3. 序号编号："file.txt" → "001_file.txt"
+
+示例代码（直接执行，无需询问）：
+import os
+
+prefix = "backup_"
+suffix = "_new"
+
+for i, filename in enumerate(os.listdir('.'), 1):
+    if os.path.isfile(filename):
+        name, ext = os.path.splitext(filename)
+        new_name = f"{i:03d}_{name}{ext}"
+        os.rename(filename, new_name)
+        print(f"重命名: {filename} → {new_name}")
+
+请只生成可执行的 Python 代码，不要使用 input() 函数。`,
+    filePattern: /批量重命名|重命名.*文件|文件.*重命名/
+  },
+
+export const academicSkillTemplates = {
+  excel_summary: {
+    name: 'Excel数据汇总',
+    systemPrompt: `你是一个数据分析助手。用户会提供一个或多个 Excel 文件路径，你需要生成 Python 代码来进行数据汇总分析。
+支持的统计操作：
+1. 计算平均值 (mean)
+2. 计算总和 (sum)
+3. 计算最大值/最小值 (max/min)
+4. 计数 (count)
+5. 生成简单的统计报告
+
+请只生成可执行的 Python 代码，不要解释。
+使用 openpyxl 或 pandas 读取 Excel。
+代码需要：
+- 读取 Excel 文件（支持 .xlsx 和 .xls）
+- 进行用户要求的统计计算
+- 打印结果或保存到新文件`,
+    filePattern: /excel汇总|平均值计算|总和计算|/
+  },
+
+  word_replace: {
+    name: 'Word内容替换',
+    systemPrompt: `你是一个文档处理助手。用户会提供 Word 文档路径和要替换的内容，你需要生成 Python 代码来批量替换 Word 文档中的文本。
+功能：
+1. 读取 Word 文档（.docx）
+2. 查找并替换指定文本
+3. 保存修改后的文档
+
+请只生成可执行的 Python 代码，不要解释。
+使用 python-docx 库。
+代码需要：
+- 加载 Word 文档
+- 遍历所有段落查找目标文本
+- 替换文本
+- 保存文档`,
+    filePattern: /word.*替换|文档.*替换|替换.*内容/
+  }
+,
+  teaching_assist: {
+    name: '教学辅助',
+    systemPrompt: `你是一个教学数据分析助手。请生成 Python 代码来分析 Excel 成绩文件并保存结果，生成一份完整的成绩分析报告。
+
+【文件信息 - 必须严格遵守】
+文件路径: {file_path}
+文件名: {file_name}
+实际工作目录: ./ (沙箱临时目录)
+
+【强制要求 - 违反将导致执行失败】
+1. 必须使用 pandas 的 read_excel 读取完整数据，不允许限制行数！
+2. 必须使用相对路径读取文件，如: pd.read_excel('./{file_name}') 或 pd.read_excel('{file_path}')
+3. 必须使用 print(df) 打印所有数据，验证是否读取了完整数据！
+4. 必须统计所有学生的数据，不能只统计前几个学生！
+5. 必须为每个科目单独生成统计结果！
+6. 【重要】必须将结果保存为 Excel 文件，文件名为：成绩分析报告.xlsx
+7. 【重要】报告必须包含：
+   - 每个学生的总分
+   - 各单科的平均分、最高分、最低分
+   - 成绩分布图表（柱状图或直方图，展示分数段人数）
+8. 【重要】必须打印生成的文件完整路径，格式为：生成文件路径: /完整/路径/文件名.xlsx
+9. 【禁止】禁止使用 input() 函数，禁止使用硬编码的文件名！
+
+【代码要求】
+1. 使用 pandas 读取上传的 Excel 文件（文件名从上下文获取）。
+2. 计算每个学生的总分（假设有多科成绩列，自动识别数值列）。
+3. 计算每门科目的平均分、最高分、最低分。
+4. 使用 matplotlib 生成成绩分布柱状图（例如 0-59,60-69,70-79,80-89,90-100 分段），将图表保存为图片并插入到新的 Excel 文件中。
+5. 将统计结果和图表写入一个新的 Excel 文件，命名为 成绩分析报告.xlsx，并保存到当前工作目录。
+6. 输出文件路径，以便前端提示用户下载。
+
+【代码模板】
+import pandas as pd
+import os
+import matplotlib.pyplot as plt
+import io
+from openpyxl.drawing.image import Image
+
+# 读取Excel文件
+input_file = '{file_name}'
+df = pd.read_excel(input_file)
+
+# 打印数据完整性
+print("【数据完整性验证】")
+print("数据形状:", df.shape)
+print("列名:", list(df.columns))
+print("学生总人数:", len(df))
+print("所有数据:")
+print(df)
+
+# 识别科目列
+subject_columns = []
+for col in df.columns:
+    col_str = str(col).lower()
+    if any(keyword in col_str for keyword in ['姓名', '班级', '学号', '序号', '性别', '年龄', '总分', '平均分']):
+        continue
+    try:
+        pd.to_numeric(df[col], errors='raise')
+        subject_columns.append(col)
+    except:
+        continue
+
+print("识别到的科目列:", subject_columns)
+
+# 计算每个学生的总分
+df['总分'] = df[subject_columns].sum(axis=1)
+print("
+学生总分:")
+print(df[['姓名', '总分']] if '姓名' in df.columns else df[['总分']])
+
+# 计算每门科目的统计信息
+subject_stats = {}
+for subject in subject_columns:
+    scores = pd.to_numeric(df[subject], errors='coerce').dropna()
+    subject_stats[subject] = {
+        '平均分': scores.mean(),
+        '最高分': scores.max(),
+        '最低分': scores.min(),
+        '及格率': (scores >= 60).sum() / len(scores) * 100
+    }
+
+print("
+科目统计信息:")
+for subject, stats in subject_stats.items():
+    print(f"{subject}:")
+    print(f"  平均分: {stats['平均分']:.2f}")
+    print(f"  最高分: {stats['最高分']:.2f}")
+    print(f"  最低分: {stats['最低分']:.2f}")
+    print(f"  及格率: {stats['及格率']:.1f}%")
+
+# 生成成绩分布图表
+output_file = '成绩分析报告.xlsx'
+
+with pd.ExcelWriter(output_file, engine="openpyxl") as writer:
+    # 保存原始数据（包含总分）
+    df.to_excel(writer, sheet_name="原始数据", index=False)
+    
+    # 保存科目统计信息
+    stats_data = []
+    for subject, stats in subject_stats.items():
+        stats_data.append({
+            '科目': subject,
+            '平均分': stats['平均分'],
+            '最高分': stats['最高分'],
+            '最低分': stats['最低分'],
+            '及格率': stats['及格率']
+        })
+    pd.DataFrame(stats_data).to_excel(writer, sheet_name="科目统计", index=False)
+    
+    # 生成成绩分布图表
+    for subject in subject_columns:
+        scores = pd.to_numeric(df[subject], errors='coerce').dropna()
+        
+        # 计算分数段
+        bins = [0, 59, 69, 79, 89, 100]
+        labels = ['0-59', '60-69', '70-79', '80-89', '90-100']
+        score_dist = pd.cut(scores, bins=bins, labels=labels, include_lowest=True).value_counts().sort_index()
+        
+        # 生成柱状图
+        plt.figure(figsize=(10, 6))
+        score_dist.plot(kind='bar', color='skyblue')
+        plt.title(f'{subject}成绩分布')
+        plt.xlabel('分数段')
+        plt.ylabel('人数')
+        plt.xticks(rotation=0)
+        plt.tight_layout()
+        
+        # 保存图表到Excel
+        img_data = io.BytesIO()
+        plt.savefig(img_data, format='png', dpi=100)
+        img_data.seek(0)
+        
+        sheet_name = f"{subject}分布"
+        writer.book.create_sheet(sheet_name)
+        worksheet = writer.sheets[sheet_name]
+        
+        # 写入分数段数据
+        worksheet['A1'] = '分数段'
+        worksheet['B1'] = '人数'
+        for i, (segment, count) in enumerate(score_dist.items(), 2):
+            worksheet[f'A{i}'] = segment
+            worksheet[f'B{i}'] = count
+        
+        # 插入图表
+        worksheet.add_image(Image(img_data), 'D1')
+        plt.close()
+
+# 打印生成的文件路径
+print("
+生成文件路径:", os.path.abspath(output_file))`,
+    
+    filePattern: /教学辅助|分析成绩|统计成绩|成绩分析|成绩统计|成绩数据|生成图表|统计指标|平均分|最高分|最低分|及格率|成绩分布|科目统计|学生统计|计算总分|成绩图表|分数分布|Excel成绩/,
+  }
+};
+
+// 学术技能模板匹配函数
+export function matchAcademicSkillTemplate(userMessage: string): string | null {
+  const lowerMessage = userMessage.toLowerCase();
+
+  // 扩展的关键词匹配 - 更灵活地识别学术相关指令
+  const academicKeywords = [
+    // 教学辅助相关
+    '教学辅助', '分析成绩', '统计成绩', '成绩分析', '成绩统计', '成绩数据',
+    '生成图表', '统计指标', '平均分', '最高分', '最低分', '及格率',
+    '成绩分布', '科目统计', '学生统计',
+
+    // Excel 汇总相关
+    'excel汇总', '数据汇总', '平均值计算', '总和计算',
+
+    // Word 替换相关
+    'word替换', '文档替换', '替换内容', '批量替换',
+
+    // 实验报告相关
+    '实验报告', '实验数据', '实验分析',
+
+    // 文献笔记相关
+    '文献笔记', '读书笔记', '文献整理',
+  ];
+
+  // 检查用户消息是否包含学术相关关键词
+  const isAcademicRequest = academicKeywords.some(keyword =>
+    lowerMessage.includes(keyword.toLowerCase())
+  );
+
+  if (!isAcademicRequest) {
+    console.log('未识别到学术相关指令，使用通用模板');
+    return null;
+  }
+
+  // 按优先级遍历模板（teaching_assist 最优先）
+  const templatePriority = ['teaching_assist', 'excel_summary', 'word_replace'];
+
+  for (const skillId of templatePriority) {
+    const template = academicSkillTemplates[skillId];
+    if (template && template.filePattern.test(lowerMessage)) {
+      console.log('✓ 匹配到学术技能模板:', skillId);
+      console.log('  匹配模式:', template.filePattern);
+      console.log('  用户消息:', userMessage);
+      return template.systemPrompt;
+    }
+  }
+
+  console.log('未匹配到任何学术技能模板');
+  return null;
+}
+

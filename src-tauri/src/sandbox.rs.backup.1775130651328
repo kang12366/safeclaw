@@ -1,0 +1,192 @@
+use tauri::{command};
+use std::time::Duration;
+use std::process::{Command, Stdio};
+use std::fs;
+use std::path::Path;
+
+#[command]
+pub async fn test_image_processing(
+  imagePath: String,
+  fileName: String,
+) -> Result<String, String> {
+  println!("=== 测试图片处理 ===");
+  println!("图片路径: {}", imagePath);
+  println!("文件名: {}", fileName);
+  
+  // 检查文件是否存在
+  if !std::path::Path::new(&imagePath).exists() {
+    return Err(format!("文件不存在: {}", imagePath));
+  }
+  
+  // 读取文件大小
+  let metadata = fs::metadata(&imagePath).map_err(|e| format!("读取文件元数据失败: {}", e))?;
+  println!("文件大小: {} 字节", metadata.len());
+  
+  Ok(format!("测试成功: 文件 {} 存在，大小 {} 字节", fileName, metadata.len()))
+}
+
+#[command]
+pub async fn describe_image(
+  imagePath: String,
+  fileName: String,
+) -> Result<String, String> {
+  println!("开始描述图片: {}", fileName);
+  
+  // 验证图片数据
+  if imagePath.trim().is_empty() {
+    println!("图片数据为空");
+    return Err("图片数据为空".to_string());
+  }
+  
+  // 构建请求体
+  let request_body = serde_json::json!({
+    "model": "llava:latest",
+    "prompt": "描述这张图片的内容",
+    "images": [imagePath],
+    "stream": false
+  });
+  
+  println!("请求体大小: {} 字节", serde_json::to_string(&request_body).unwrap().len());
+  
+  // 创建 HTTP 客户端并发送请求
+  let client = reqwest::Client::builder()
+    .timeout(Duration::from_secs(30)) // 设置 30 秒超时
+    .build()
+    .map_err(|e| format!("创建 HTTP 客户端失败: {}", e))?;
+  
+  match client
+    .post("http://localhost:11434/api/generate")
+    .json(&request_body)
+    .send()
+    .await
+  {
+    Ok(response) => {
+      println!("API 响应状态: {}", response.status());
+      
+      if response.status().is_success() {
+        match response.json::<serde_json::Value>().await {
+          Ok(data) => {
+            println!("API 返回数据: {:?}", data);
+            
+            if let Some(response_text) = data.get("response").and_then(|v| v.as_str()) {
+              println!("图片描述成功: {}", response_text);
+              Ok(response_text.to_string())
+            } else {
+              println!("API 返回格式错误");
+              Err("API 返回格式错误".to_string())
+            }
+          }
+          Err(e) => {
+            println!("解析 API 响应失败: {}", e);
+            Err(format!("解析 API 响应失败: {}", e))
+          }
+        }
+      } else {
+        println!("API 请求失败: {}", response.status());
+        Err(format!("API 请求失败: {}", response.status()))
+      }
+    }
+    Err(e) => {
+      println!("连接 Ollama API 失败: {}", e);
+      let error_str = e.to_string();
+      if error_str.contains("connection refused") {
+        Err("无法连接到 Ollama 服务，请确保服务正在运行".to_string())
+      } else if error_str.contains("timeout") {
+        Err("连接超时，请检查网络或 Ollama 服务".to_string())
+      } else {
+        Err(format!("调用 Ollama API 失败: {}", e))
+      }
+    }
+  }
+}
+
+#[command]
+pub async fn execute_python(code: String) -> Result<String, String> {
+  println!("开始执行 Python 代码");
+
+  // 创建临时目录
+  let temp_dir = Path::new("/tmp/safeclaw");
+  if let Err(e) = fs::create_dir_all(temp_dir) {
+    println!("创建临时目录失败: {}", e);
+    return Err("创建临时目录失败".to_string());
+  }
+
+  // 将代码写入临时文件
+  let code_path = temp_dir.join("script.py");
+  if let Err(e) = fs::write(&code_path, &code) {
+    println!("写入代码文件失败: {}", e);
+    return Err("写入代码文件失败".to_string());
+  }
+
+  // 执行 Python 代码
+  println!("执行 Python 代码...");
+  let output = Command::new("python")
+    .arg(code_path.to_str().unwrap())
+    .stdout(Stdio::piped())
+    .stderr(Stdio::piped())
+    .output()
+    .map_err(|e| {
+      println!("执行 Python 失败: {}", e);
+      format!("执行 Python 失败: {}", e)
+    })?;
+
+  let stdout = String::from_utf8_lossy(&output.stdout).to_string();
+  let stderr = String::from_utf8_lossy(&output.stderr).to_string();
+
+  println!("Python 执行完成");
+  println!("stdout: {}", stdout);
+  println!("stderr: {}", stderr);
+
+  // 检查是否有错误
+  if !output.status.success() {
+    let error_msg = if !stderr.is_empty() {
+      stderr
+    } else {
+      format!("Python 脚本执行失败，退出码: {}", output.status)
+    };
+    println!("执行失败: {}", error_msg);
+    return Err(error_msg);
+  }
+
+  // 返回执行结果
+  Ok(stdout.trim().to_string())
+}
+
+#[command]
+pub async fn proxy_fetch(url: String, method: String, body: Option<String>) -> Result<String, String> {
+  println!("代理请求: {} {}", method, url);
+  
+  let client = reqwest::Client::builder()
+    .timeout(Duration::from_secs(30))
+    .build()
+    .map_err(|e| format!("创建 HTTP 客户端失败: {}", e))?;
+  
+  let mut request = match method.to_uppercase().as_str() {
+    "GET" => client.get(&url),
+    "POST" => client.post(&url),
+    "PUT" => client.put(&url),
+    "DELETE" => client.delete(&url),
+    _ => return Err(format!("不支持的 HTTP 方法: {}", method)),
+  };
+  
+  if let Some(body_content) = body {
+    request = request.body(body_content);
+  }
+  
+  match request.send().await {
+    Ok(response) => {
+      let status = response.status();
+      let text = response.text().await.map_err(|e| format!("读取响应失败: {}", e))?;
+      
+      if status.is_success() {
+        Ok(text)
+      } else {
+        Err(format!("HTTP 错误: {} - {}", status, text))
+      }
+    }
+    Err(e) => {
+      println!("请求失败: {}", e);
+      Err(format!("请求失败: {}", e))
+    }
+  }
+}

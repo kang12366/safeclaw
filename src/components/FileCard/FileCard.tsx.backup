@@ -1,0 +1,90 @@
+import React, { useState } from 'react';
+import { FileInfo } from '../../types';
+import styles from './FileCard.module.css';
+
+interface FileCardProps {
+  fileInfo: FileInfo;
+}
+
+const FileCard: React.FC<FileCardProps> = ({ fileInfo }) => {
+  const [isPreviewOpen, setIsPreviewOpen] = useState(false);
+
+  const getFileIcon = () => {
+    const ext = fileInfo.name.split('.').pop()?.toLowerCase() || '';
+    if (['jpg', 'jpeg', 'png', 'gif', 'bmp'].includes(ext)) {
+      return '🖼️';
+    } else if (['txt', 'md', 'csv', 'json', 'xml', 'html', 'js', 'ts', 'css', 'py'].includes(ext)) {
+      return '📄';
+    } else if (['pdf', 'doc', 'docx', 'xls', 'xlsx'].includes(ext)) {
+      return '📎';
+    } else {
+      return '📁';
+    }
+  };
+
+  const formatFileSize = (bytes: number): string => {
+    if (bytes === 0) return '0 Bytes';
+    const k = 1024;
+    const sizes = ['Bytes', 'KB', 'MB', 'GB'];
+    const i = Math.floor(Math.log(bytes) / Math.log(k));
+    return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+  };
+
+  const isTextFile = (): boolean => {
+    const ext = fileInfo.name.split('.').pop()?.toLowerCase() || '';
+    const textExtensions = ['txt', 'md', 'csv', 'json', 'xml', 'html', 'js', 'ts', 'css', 'py'];
+    return textExtensions.includes(ext);
+  };
+
+  const isDocFile = (): boolean => {
+    const ext = fileInfo.name.split('.').pop()?.toLowerCase() || '';
+    return ['pdf', 'doc', 'docx', 'xls', 'xlsx'].includes(ext);
+  };
+
+  const isImageFile = (): boolean => {
+    const ext = fileInfo.name.split('.').pop()?.toLowerCase() || '';
+    return ['jpg', 'jpeg', 'png', 'gif', 'bmp'].includes(ext);
+  };
+
+  return (
+    <>
+      <div className={styles.fileCard} onClick={() => setIsPreviewOpen(true)}>
+        <div className={styles.fileIcon}>{getFileIcon()}</div>
+        <div className={styles.fileInfo}>
+          <div className={styles.fileName}>{fileInfo.name}</div>
+          <div className={styles.fileSize}>{formatFileSize(fileInfo.size)}</div>
+        </div>
+        <div className={styles.previewButton}>👁️</div>
+      </div>
+
+      {isPreviewOpen && (
+        <div className={styles.modalOverlay} onClick={() => setIsPreviewOpen(false)}>
+          <div className={styles.modalContent} onClick={(e) => e.stopPropagation()}>
+            <button className={styles.closeButton} onClick={() => setIsPreviewOpen(false)}>✕</button>
+            <h3>文件预览: {fileInfo.name}</h3>
+            
+            {isImageFile() && fileInfo.content && (
+              <div className={styles.imagePreview}>
+                <img src={fileInfo.content} alt={fileInfo.name} />
+              </div>
+            )}
+            
+            {(isTextFile() || isDocFile()) && fileInfo.content && (
+              <div className={styles.textPreview}>
+                <pre>{fileInfo.content}</pre>
+              </div>
+            )}
+            
+            {(!isTextFile() && !isImageFile() && !isDocFile()) || !fileInfo.content ? (
+              <div className={styles.noPreview}>
+                <p>无法预览此类型的文件</p>
+              </div>
+            ) : null}
+          </div>
+        </div>
+      )}
+    </>
+  );
+};
+
+export default FileCard;

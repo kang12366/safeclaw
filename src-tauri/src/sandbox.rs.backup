@@ -1,0 +1,275 @@
+use tauri::command;
+use tauri::Manager;
+use std::time::Duration;
+use std::process::{Command, Stdio};
+use std::sync::Mutex;
+
+// 全局静态变量，存储最近一次代码执行的工作目录
+static LAST_WORKING_DIR: Mutex<Option<String>> = Mutex::new(None);
+use std::fs;
+
+#[command]
+pub async fn describe_image(
+  image_base64: String,
+  file_name: String,
+  base_url: Option<String>,
+  model: Option<String>,
+) -> Result<String, String> {
+  println!("开始描述图片: {}", file_name);
+  
+  // 验证图片数据
+  if image_base64.trim().is_empty() {
+    println!("图片数据为空");
+    return Err("图片数据为空".to_string());
+  }
+  
+  println!("图片数据长度: {} 字符", image_base64.len());
+  println!("图片数据前100字符: {}", &image_base64[0..std::cmp::min(100, image_base64.len())]);
+  
+  // 使用传入的配置或默认值
+  let ollama_url = base_url.unwrap_or_else(|| "http://localhost:11434".to_string());
+  // 强制使用 llava:latest 模型进行图片识别，忽略传入的模型参数
+  let image_model = "llava:latest".to_string();
+  
+  println!("使用 Ollama 地址: {}", ollama_url);
+  println!("使用模型: {}", image_model);
+  
+  // 构建请求体
+  let request_body = serde_json::json!({
+    "model": image_model,
+    "prompt": "描述这张图片的内容，尽可能详细",
+    "images": [image_base64],
+    "stream": false
+  });
+  
+  let request_body_str = serde_json::to_string(&request_body).unwrap();
+  println!("请求体大小: {} 字节", request_body_str.len());
+  println!("请求体前200字符: {}", &request_body_str[0..std::cmp::min(200, request_body_str.len())]);
+  
+  // 创建 HTTP 客户端并发送请求
+  let client = reqwest::Client::builder()
+    .timeout(Duration::from_secs(30)) // 设置 30 秒超时
+    .build()
+    .map_err(|e| format!("创建 HTTP 客户端失败: {}", e))?;
+  
+  let url = format!("{}/api/generate", ollama_url.trim_end_matches('/'));
+  match client
+    .post(&url)
+    .json(&request_body)
+    .send()
+    .await
+  {
+    Ok(response) => {
+      println!("API 响应状态: {}", response.status());
+      
+      if response.status().is_success() {
+        match response.json::<serde_json::Value>().await {
+          Ok(data) => {
+            println!("API 返回数据: {:?}", data);
+            
+            if let Some(response_text) = data.get("response").and_then(|v| v.as_str()) {
+              println!("图片描述生成成功: {}", file_name);
+              println!("完整响应内容: {}", response_text);
+              Ok(response_text.to_string())
+            } else {
+              println!("API 返回格式错误: 缺少 response 字段");
+              println!("完整返回数据: {:?}", data);
+              Err("API 返回格式错误".to_string())
+            }
+          }
+          Err(e) => {
+            println!("解析 API 响应失败: {}", e);
+            Err(format!("解析 API 响应失败: {}", e))
+          }
+        }
+      } else {
+        let status = response.status();
+        println!("API 请求失败: {}", status);
+        
+        // 获取错误响应内容
+        match response.text().await {
+          Ok(error_text) => {
+            println!("错误详情: {}", error_text);
+            
+            if error_text.contains("model not found") {
+              Err("请先运行 ollama pull llava".to_string())
+            } else if error_text.contains("connection refused") || error_text.contains("ECONNREFUSED") {
+              Err("Ollama 服务未运行，请先启动: ollama serve".to_string())
+            } else if error_text.contains("invalid image") || error_text.contains("image format") {
+              Err("图片格式错误，请检查图片文件".to_string())
+            } else {
+              Err(format!("API 请求失败: {}", status))
+            }
+          }
+          Err(e) => {
+            println!("读取错误响应失败: {}", e);
+            Err(format!("API 请求失败: {}", status))
+          }
+        }
+      }
+    }
+    Err(e) => {
+      println!("调用 Ollama API 失败: {}", e);
+      let error_str = e.to_string();
+      
+      if error_str.contains("Connection refused") || error_str.contains("ECONNREFUSED") {
+        Err("Ollama 服务未运行，请先启动: ollama serve".to_string())
+      } else if error_str.contains("model not found") || error_str.contains("not found") {
+        Err("请先运行 ollama pull llava".to_string())
+      } else if error_str.contains("timeout") {
+        Err("请求超时，请检查 Ollama 服务是否正常运行".to_string())
+      } else if error_str.contains("invalid image") || error_str.contains("image format") {
+        Err("图片格式错误，请检查图片文件".to_string())
+      } else {
+        Err(format!("调用 Ollama API 失败: {}", e))
+      }
+    }
+  }
+}
+
+#[tauri::command]
+pub async fn proxy_fetch(url: String, method: String, body: Option<String>) -> Result<String, String> {
+    let client = reqwest::Client::new();
+    let method = reqwest::Method::from_bytes(method.as_bytes()).map_err(|e| e.to_string())?;
+    let mut request = client.request(method, &url);
+    if let Some(body_str) = body {
+        request = request.body(body_str);
+    }
+    let response = request.send().await.map_err(|e| e.to_string())?;
+    let text = response.text().await.map_err(|e| e.to_string())?;
+    Ok(text)
+}
+
+#[command]
+pub async fn execute_python(code: String) -> Result<String, String> {
+  println!("开始执行 Python 代码");
+
+  // 创建临时目录
+  let temp_dir = std::env::temp_dir().join("safeclaw");
+  if let Err(e) = fs::create_dir_all(&temp_dir) {
+    println!("创建临时目录失败: {}", e);
+    return Err("创建临时目录失败".to_string());
+  }
+  
+  // 存储工作目录到全局变量
+  let dir_str = temp_dir.to_string_lossy().to_string();
+  *LAST_WORKING_DIR.lock().unwrap() = Some(dir_str.clone());
+  println!("存储工作目录: {}", dir_str);
+
+  // 将代码写入临时文件
+  let code_path = temp_dir.join("script.py");
+  if let Err(e) = fs::write(&code_path, &code) {
+    println!("写入代码文件失败: {}", e);
+    return Err("写入代码文件失败".to_string());
+  }
+
+  // 执行 Python 代码
+  let output = Command::new("python")
+    .arg(code_path.to_str().unwrap())
+    .current_dir(temp_dir)
+    .stdout(Stdio::piped())
+    .stderr(Stdio::piped())
+    .output()
+    .map_err(|e| format!("执行 Python 失败: {}", e))?;
+
+  // 读取输出
+  let stdout = String::from_utf8_lossy(&output.stdout);
+  let stderr = String::from_utf8_lossy(&output.stderr);
+
+  println!("Python 执行结果: {}", stdout);
+  println!("Python 错误输出: {}", stderr);
+
+  if !output.status.success() {
+    // 处理错误信息，返回友好提示
+    let error_msg = if stderr.contains("ModuleNotFoundError") {
+      "缺少必要的库，请确保已安装所需依赖".to_string()
+    } else if stderr.contains("SyntaxError") {
+      "代码语法错误，请检查代码".to_string()
+    } else if stderr.contains("PermissionError") {
+      "权限不足，请检查文件访问权限".to_string()
+    } else if stderr.contains("FileNotFoundError") {
+      "文件不存在，请检查文件路径".to_string()
+    } else {
+      format!("代码执行出错: {}", stderr.trim())
+    };
+    return Err(error_msg);
+  }
+
+  // 返回执行结果
+  Ok(stdout.trim().to_string())
+}
+
+
+#[command]
+pub async fn open_temp_dir(app_handle: tauri::AppHandle) -> Result<String, String> {
+    println!("开始打开沙箱临时目录");
+    
+    // 优先使用最近一次代码执行的工作目录
+    let target_dir = if let Some(dir_str) = LAST_WORKING_DIR.lock().unwrap().clone() {
+        println!("使用最近一次工作目录: {}", dir_str);
+        std::path::PathBuf::from(dir_str)
+    } else {
+        // 获取应用数据目录并创建临时目录
+        let temp_dir = app_handle.path().app_data_dir()
+            .map_err(|e| format!("获取应用数据目录失败: {}", e))?
+            .join("temp");
+        
+        // 确保临时目录存在
+        if let Err(e) = std::fs::create_dir_all(&temp_dir) {
+            println!("创建临时目录失败: {}", e);
+            return Err(format!("创建临时目录失败: {}", e));
+        }
+        
+        println!("使用默认沙箱目录: {}", temp_dir.to_string_lossy());
+        temp_dir
+    };
+    
+    println!("打开目录: {}", target_dir.to_string_lossy());
+    
+    // 根据操作系统选择打开命令
+    let result = if cfg!(target_os = "windows") {
+        std::process::Command::new("explorer")
+            .arg(target_dir.to_str().ok_or("路径转换失败")?)
+            .spawn()
+            .map_err(|e| format!("执行 explorer 失败: {}", e))
+    } else if cfg!(target_os = "macos") {
+        std::process::Command::new("open")
+            .arg(target_dir.to_str().ok_or("路径转换失败")?)
+            .spawn()
+            .map_err(|e| format!("执行 open 失败: {}", e))
+    } else {
+        std::process::Command::new("xdg-open")
+            .arg(target_dir.to_str().ok_or("路径转换失败")?)
+            .spawn()
+            .map_err(|e| format!("执行 xdg-open 失败: {}", e))
+    };
+    
+    match result {
+        Ok(_) => {
+            println!("成功打开沙箱目录");
+            Ok("成功打开沙箱目录".to_string())
+        },
+        Err(e) => {
+            println!("打开沙箱目录失败: {}", e);
+            Err(e)
+        }
+    }
+}
+#[command]
+pub async fn get_temp_dir(app_handle: tauri::AppHandle) -> Result<String, String> {
+    println!("开始获取临时目录路径");
+    
+    // 获取应用数据目录并创建临时目录
+    let temp_dir = app_handle.path().app_data_dir()
+        .map_err(|e| format!("获取应用数据目录失败: {}", e))?
+        .join("temp");
+    
+    // 确保临时目录存在
+    if let Err(e) = std::fs::create_dir_all(&temp_dir) {
+        println!("创建临时目录失败: {}", e);
+        return Err(format!("创建临时目录失败: {}", e));
+    }
+    
+    println!("临时目录: {}", temp_dir.to_string_lossy());
+    Ok(temp_dir.to_string_lossy().to_string())
+}

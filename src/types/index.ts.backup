@@ -1,0 +1,40 @@
+// 消息类型定义
+export interface Message {
+  id: string;
+  type: 'user' | 'assistant' | 'file';
+  content: string;
+  timestamp: Date;
+  fileInfo?: FileInfo;
+}
+
+// 文件信息类型定义
+export interface FileInfo {
+  name: string;
+  size: number;
+  type: string;
+  path: string;
+  content?: string;
+}
+
+// 会话类型定义
+export interface Conversation {
+  id: string;
+  title: string;
+  lastMessage: string;
+  timestamp: Date;
+}
+
+// 进度条属性类型
+export interface ProgressBarProps {
+  progress: number; // 0-100
+  height?: number;
+  color?: string;
+}
+
+// 快捷按钮类型
+export interface QuickAction {
+  id: string;
+  label: string;
+  description: string;
+  icon?: string;
+}

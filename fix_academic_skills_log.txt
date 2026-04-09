@@ -1,0 +1,19 @@
+SafeClaw 学术技能修复日志
+时间: 2026-04-08T16:04:57.093Z
+
+修复的问题：
+1. 模板匹配失败 - matchAcademicSkillTemplate 返回 null
+2. TeachingContext 未集成 - 空壳文件
+3. 文件路径传递失败 - 硬编码文件名
+
+备份文件：
+- src/services/codeGen.ts.backup
+- src/contexts/ChatContext.tsx.backup
+- src/contexts/TeachingContext.tsx.backup
+
+修复内容：
+1. 增强了 matchAcademicSkillTemplate 函数，添加更多关键词
+2. teaching_assist 模板优先匹配
+3. 文件路径正确传递（相对路径）
+4. TeachingContext 功能合并到 ChatContext
+5. 添加 generateCodeFromTemplate 方法

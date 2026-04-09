@@ -1,0 +1,167 @@
+import { llmService, Message } from './llm';
+
+export class CodeGenService {
+    async generateCode(prompt: string, fileContents: string = ''): Promise<string> {
+        const systemPrompt = `你是一个安全的Python代码生成助手。请生成符合以下严格安全规则的Python代码：
+
+安全规则（必须严格遵守）：
+1. 只能使用白名单库：os, os.path, shutil, docx, openpyxl, PIL, pdfplumber, csv, json, math, re, datetime
+2. 禁止使用任何系统命令、网络请求、危险函数（如eval, exec, compile, subprocess, os.system）
+3. 所有文件操作必须使用相对路径（如 ./test.txt），工作目录为沙箱临时目录
+4. 允许文件读写操作（open, write, read, close 等），但仅限于临时目录
+5. 代码必须是自包含的，不需要额外的依赖
+6. 返回的代码必须是完整的、可执行的
+
+${fileContents ? `用户上传的文件内容：\n${fileContents}\n\n` : ''}
+用户需求：
+${prompt}
+
+输出要求：
+- 只返回Python代码，不要包含任何解释或额外文本
+- 代码必须严格遵循上述安全规则
+- 对于文件操作，使用相对路径（如 ./test.txt）
+- 处理文件时要进行适当的错误处理`;
+
+        const messages: Message[] = [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: prompt }
+        ];
+
+        try {
+            const code = await llmService.chat(messages);
+            return this.extractCode(code);
+        } catch (error) {
+            console.error('代码生成失败:', error);
+            throw error;
+        }
+    }
+
+    validateCode(code: string): boolean {
+        // 安全校验：只拦截真正危险的模式
+        const dangerousPatterns = [
+            /eval\(/gi,
+            /exec\(/gi,
+            /compile\(/gi,
+            /subprocess\./gi,
+            /os\.system\(/gi,
+            /os\.popen\(/gi,
+            /os\.fork\(/gi,
+            /os\.exec/gi,
+            /__import__\(/gi,
+        ];
+        
+        for (const pattern of dangerousPatterns) {
+            if (pattern.test(code)) {
+                console.log('代码包含危险操作:', pattern);
+                return false;
+            }
+        }
+        
+        // 检查是否使用绝对路径
+        if (code.includes("open('") || code.includes('open("')) {
+            const matches = code.match(/open\(['"]([^'"]+)['"]/g) || [];
+            for (const match of matches) {
+                const pathMatch = match.match(/open\(['"]([^'"]+)['"]/) || [];
+                if (pathMatch[1] && (pathMatch[1].startsWith('/') || pathMatch[1].includes(':\\'))) {
+                    console.log('代码包含绝对路径:', pathMatch[1]);
+                    return false;
+                }
+            }
+        }
+        
+        console.log('代码安全校验通过');
+        return true;
+    }
+
+    async llmValidateCode(code: string): Promise<boolean> {
+        const systemPrompt = `你是一个代码安全审查专家。请严格检查以下Python代码是否违反安全规则：
+
+安全规则：
+1. 只能使用白名单库：os, os.path, shutil, docx, openpyxl, PIL, pdfplumber, csv, json, math, re, datetime
+2. 禁止使用任何系统命令、网络请求、危险函数（如eval, exec, compile, subprocess, os.system）
+3. 所有文件操作必须使用相对路径（如 ./test.txt），工作目录为沙箱临时目录
+4. 允许文件读写操作（open, write, read, close 等），但仅限于临时目录
+
+请仔细检查代码，判断是否安全。只返回 "安全" 或 "不安全"，不要添加任何额外解释。`;
+
+        const messages: Message[] = [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: code }
+        ];
+
+        try {
+            const result = await llmService.chat(messages);
+            return result.toLowerCase().includes('安全');
+        } catch (error) {
+            console.error('大模型安全校验失败:', error);
+            return false;
+        }
+    }
+
+    private extractCode(response: string): string {
+        const codeBlockRegex = /```[a-zA-Z]*[\n\r]([\s\S]*?)[\n\r]```/;
+        const match = response.match(codeBlockRegex);
+        if (match) {
+            return match[1].trim();
+        }
+        return response.trim();
+    }
+
+    async fixCode(code: string, error: string): Promise<string> {
+        const systemPrompt = `这是一段有错误的Python代码：
+
+${code}
+
+错误信息：
+${error}
+
+请修复这段代码，保持相同的功能，但解决错误。修复时必须严格遵守以下安全规则：
+1. 只能使用白名单库：os, os.path, shutil, docx, openpyxl, PIL, pdfplumber, csv, json, math, re, datetime
+2. 禁止使用任何系统命令、网络请求、危险函数（如eval, exec, compile, subprocess, os.system）
+3. 所有文件操作必须使用相对路径（如 ./test.txt），工作目录为沙箱临时目录
+4. 允许文件读写操作（open, write, read, close 等），但仅限于临时目录
+
+请只返回修复后的Python代码，不要包含任何解释。`;
+
+        const messages: Message[] = [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: '请修复这段代码' }
+        ];
+
+        try {
+            const fixedCode = await llmService.chat(messages);
+            return this.extractCode(fixedCode);
+        } catch (error) {
+            console.error('代码修复失败:', error);
+            throw error;
+        }
+    }
+
+    analyzeCodeAction(code: string): string {
+        let action = '执行Python代码';
+
+        if (code.includes('os.remove') || code.includes('os.unlink')) {
+            action = '删除文件';
+        } else if (code.includes('os.rename') || code.includes('shutil.move')) {
+            action = '重命名文件';
+        } else if (code.includes('shutil.copy') || code.includes('shutil.copy2')) {
+            action = '复制文件';
+        } else if (code.includes('open(') && code.includes('w')) {
+            action = '写入文件';
+        } else if (code.includes('open(') && code.includes('r')) {
+            action = '读取文件';
+        } else if (code.includes('os.makedirs') || code.includes('os.mkdir')) {
+            action = '创建目录';
+        } else if (code.includes('os.listdir') || code.includes('os.walk')) {
+            action = '浏览目录';
+        } else if (code.includes('docx') || code.includes('openpyxl') || code.includes('pdfplumber')) {
+            action = '处理文档文件';
+        } else if (code.includes('PIL') || code.includes('Image')) {
+            action = '处理图片文件';
+        }
+
+        return action;
+    }
+}
+
+export const codeGenService = new CodeGenService();

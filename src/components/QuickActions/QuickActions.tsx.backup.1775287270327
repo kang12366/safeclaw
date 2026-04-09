@@ -1,0 +1,57 @@
+import React from 'react';
+import { QuickAction } from '../../types';
+import styles from './QuickActions.module.css';
+
+interface QuickActionsProps {
+  onActionClick: (action: QuickAction) => void;
+}
+
+const QuickActions: React.FC<QuickActionsProps> = ({ onActionClick }) => {
+  const actions: QuickAction[] = [
+    {
+      id: 'experiment-report',
+      label: '实验报告生成',
+      description: '根据实验数据生成报告',
+      icon: '📊'
+    },
+    {
+      id: 'literature-review',
+      label: '文献整理',
+      description: '整理和分析文献资料',
+      icon: '📚'
+    },
+    {
+      id: 'data-analysis',
+      label: '数据分析',
+      description: '数据统计和可视化分析',
+      icon: '📈'
+    },
+    {
+      id: 'code-review',
+      label: '代码审查',
+      description: '代码质量检查和优化建议',
+      icon: '💻'
+    }
+  ];
+
+  return (
+    <div className={styles.quickActionsContainer}>
+      <h3 className={styles.title}>快捷操作</h3>
+      <div className={styles.actionsGrid}>
+        {actions.map((action) => (
+          <button
+            key={action.id}
+            onClick={() => onActionClick(action)}
+            className={styles.actionButton}
+            title={action.description}
+          >
+            <span className={styles.actionIcon}>{action.icon}</span>
+            <span className={styles.actionLabel}>{action.label}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+};
+
+export default QuickActions;

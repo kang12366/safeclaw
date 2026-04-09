@@ -1,0 +1,43 @@
+import React, { createContext, useContext, useState, useCallback } from 'react';
+import { useChat } from './ChatContext';
+
+interface TeachingContextType {
+  isTeachingMode: boolean;
+  setTeachingMode: (enabled: boolean) => void;
+  executeTeachingAssist: (filePath: string, fileName: string) => Promise<void>;
+}
+
+const TeachingContext = createContext<TeachingContextType | undefined>(undefined);
+
+export function TeachingProvider({ children }: { children: React.ReactNode }) {
+  const [isTeachingMode, setTeachingMode] = useState(false);
+  const { sendMessage } = useChat();
+
+  const executeTeachingAssist = useCallback(async (filePath: string, fileName: string) => {
+    setTeachingMode(true);
+    
+    // 构造教学辅助的完整消息
+    const command = '/exec 分析成绩数据，计算统计指标，生成图表';
+    
+    // 发送消息
+    if (sendMessage) {
+      await sendMessage(command);
+    }
+    
+    setTeachingMode(false);
+  }, [sendMessage]);
+
+  return (
+    <TeachingContext.Provider value={{ isTeachingMode, setTeachingMode, executeTeachingAssist }}>
+      {children}
+    </TeachingContext.Provider>
+  );
+}
+
+export function useTeaching() {
+  const context = useContext(TeachingContext);
+  if (!context) {
+    throw new Error('useTeaching must be used within TeachingProvider');
+  }
+  return context;
+}

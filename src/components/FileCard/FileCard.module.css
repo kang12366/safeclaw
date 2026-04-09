@@ -1,0 +1,119 @@
+.fileCard {
+  display: flex;
+  align-items: center;
+  padding: 12px 16px;
+  background: #f8f9fa;
+  border: 1px solid #e9ecef;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  margin-bottom: 8px;
+}
+
+.fileCard:hover {
+  background: #e9ecef;
+  border-color: #adb5bd;
+}
+
+.fileIcon {
+  font-size: 24px;
+  margin-right: 12px;
+}
+
+.fileInfo {
+  flex: 1;
+}
+
+.fileName {
+  font-weight: 500;
+  color: #212529;
+  margin-bottom: 4px;
+}
+
+.fileSize {
+  font-size: 12px;
+  color: #6c757d;
+}
+
+.previewButton {
+  font-size: 16px;
+  color: #6c757d;
+  transition: color 0.2s ease;
+}
+
+.fileCard:hover .previewButton {
+  color: #007bff;
+}
+
+.modalOverlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+}
+
+.modalContent {
+  background: white;
+  border-radius: 8px;
+  padding: 24px;
+  max-width: 80%;
+  max-height: 80%;
+  overflow: auto;
+  position: relative;
+}
+
+.closeButton {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  background: none;
+  border: none;
+  font-size: 20px;
+  cursor: pointer;
+  color: #6c757d;
+}
+
+.closeButton:hover {
+  color: #212529;
+}
+
+.imagePreview {
+  margin-top: 16px;
+  text-align: center;
+}
+
+.imagePreview img {
+  max-width: 100%;
+  max-height: 60vh;
+  border-radius: 4px;
+}
+
+.textPreview {
+  margin-top: 16px;
+  max-height: 60vh;
+  overflow: auto;
+}
+
+.textPreview pre {
+  background: #f8f9fa;
+  padding: 16px;
+  border-radius: 4px;
+  font-family: 'Courier New', monospace;
+  font-size: 14px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-wrap: break-word;
+}
+
+.noPreview {
+  margin-top: 16px;
+  text-align: center;
+  color: #6c757d;
+  padding: 40px 0;
+}
